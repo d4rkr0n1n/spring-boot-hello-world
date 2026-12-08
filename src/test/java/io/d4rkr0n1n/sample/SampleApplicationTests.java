@@ -17,9 +17,9 @@ class SampleApplicationTests {
 	}
 
 	@Test
-	void versionComesFromTheBuild() {
-		// build-info runs during the Maven build, so tests see the ${revision} version.
-		assertThat(controller.version()).containsEntry("version", "0.0.0-SNAPSHOT");
+	void versionComesFromTheBuild(
+			@Autowired org.springframework.boot.info.BuildProperties buildProperties) {
+		assertThat(controller.version()).containsEntry("version", buildProperties.getVersion());
 	}
 
 }
