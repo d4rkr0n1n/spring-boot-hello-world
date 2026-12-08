@@ -19,9 +19,9 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      # Version format: vMAJOR.MINOR.PATCH, each part a single digit 0-9, e.g. v1.2.0.
-      # Each release bumps MINOR and resets PATCH to 0. When MINOR passes 9 it resets to 0 and
-      # carries into MAJOR. MAJOR never wraps: past 9 the run fails.
+      # Version format: vMAJOR.MINOR.PATCH, each part a single digit 0-9, e.g. v1.2.3.
+      # Each release bumps PATCH. When PATCH passes 9 it resets to 0 and carries into MINOR, and
+      # MINOR past 9 carries into MAJOR the same way. MAJOR never wraps: past 9 the run fails.
       - name: Reserve version tag
         id: version
         run: |
@@ -36,10 +36,12 @@ jobs:
             latest_tag=$(git tag --list 'v*' | grep -E "$pattern" | sort -V | tail -n 1 || true)
             latest_tag=${latest_tag:-v0.0.0}
             IFS='.' read -r major minor patch <<< "${latest_tag#v}"
-            patch=0
-            minor=$(((minor + 1) % 10))
-            if [ $minor -eq 0 ]; then
-              major=$((major + 1))
+            patch=$(((patch + 1) % 10))
+            if [ $patch -eq 0 ]; then
+              minor=$(((minor + 1) % 10))
+              if [ $minor -eq 0 ]; then
+                major=$((major + 1))
+              fi
             fi
             if [ $major -gt 9 ]; then
               echo "::error::Version overflow: $latest_tag is the last version with a single-digit MAJOR"
