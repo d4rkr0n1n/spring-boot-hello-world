@@ -30,5 +30,5 @@ No linter or formatter is configured.
 ## CI/CD (`.github/workflows/`)
 
 - `docker-publish.yml` ("Build and Deploy"): on push/PR to `main`, `v*.*.*` tags, and a daily cron, builds the Docker image; on non-PR events pushes it to `ghcr.io/<owner>/<repo>` and signs it with cosign. Note the image build skips tests, so CI does not run `mvn test`.
-- `release.yml`: on push to `dev` or `main`, reserves a git tag `vMAJOR.MINOR.PATCH` (each part 0–99, carries over; older 4-part tags like `v0.0.1.1` are ignored). `dev` bumps PATCH and creates a pre-release; `main` bumps MINOR, resets PATCH, and creates a release marked Latest. Tag pushes act as an atomic lock so parallel runs never claim the same version; a `promote-latest` job then re-marks the highest main release as Latest.
+- `release.yml`: on push to `main`, reserves a git tag `vMAJOR.MINOR.PATCH` (each part a single digit 0–9, carries over; MAJOR past 9 fails the run; older 4-part tags like `v0.0.1.1` are ignored). Runs only on `main` (the `dev` branch is not used): each run bumps MINOR, resets PATCH, and creates a release marked Latest. Tag pushes act as an atomic lock so parallel runs never claim the same version; a `promote-latest` job then re-marks the highest main release as Latest.
 - Dependabot updates Maven and GitHub Actions dependencies daily.
