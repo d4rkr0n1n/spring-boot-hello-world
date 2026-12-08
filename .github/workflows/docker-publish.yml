@@ -10,8 +10,7 @@ on:
     - cron: '18 11 * * *'
   push:
     branches: [ "main" ]
-    # Publish semver tags as releases.
-    tags: [ 'v*.*.*' ]
+    # Release images (tagged X.Y.Z) are built by release.yml, not here.
   pull_request:
     branches: [ "main" ]
 
