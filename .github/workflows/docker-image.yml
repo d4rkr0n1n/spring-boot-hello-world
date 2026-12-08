@@ -90,6 +90,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: ${{ steps.opts.outputs.tags }}
+          flavor: latest=false
 
       # Build and push Docker image with Buildx
       # https://github.com/docker/build-push-action
