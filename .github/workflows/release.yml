@@ -1,0 +1,160 @@
+name: Release
+on:
+  push:
+    branches: [ "dev" , "main" ]
+  workflow_dispatch:
+# The build job has no concurrency group: GitHub keeps only one pending run per group and
+# cancels the rest, which would skip releases. Build runs go in parallel instead, and the tag
+# push below decides who gets each version. Only promote-latest has a group (see there).
+jobs:
+  build:
+    # Manual runs are only allowed from the dev or main branch. The full ref is compared because
+    # a manual run can also start from a tag, and a tag named dev or main would match ref_name.
+    if: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      # Version format: vMAJOR.MINOR.BUILD.REVISION, each part 0-99 with no leading zero, e.g. v1.2.10.4.
+      # dev bumps REVISION; main bumps BUILD and resets REVISION to 0. Manual runs follow the branch they run on.
+      # When a part passes 99 it resets to 0 and carries into the next part. MAJOR never wraps: past 99 the run fails.
+      - name: Reserve version tag
+        id: version
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          pattern='^v[0-9]{1,2}(\.[0-9]{1,2}){3}$'
+          # Tag message names the branch and run, so a re-run can find its own tag and
+          # every tag is a new object (a plain tag on the same commit as another run's
+          # would match it, and the push would "succeed" as a no-op).
+          marker="(branch $BRANCH, run $GITHUB_RUN_ID)"
+
+          next_version() {
+            # Parts are 1 or 2 digits, so sort numerically per part (sort -V), not lexically.
+            latest_tag=$(git tag --list 'v*' | grep -E "$pattern" | sort -V | tail -n 1 || true)
+            latest_tag=${latest_tag:-v0.0.0.0}
+            IFS='.' read -r major minor build revision <<< "${latest_tag#v}"
+            # 10# forces base 10 so a zero-padded part like "08" isn't read as octal.
+            major=$((10#$major)); minor=$((10#$minor)); build=$((10#$build)); revision=$((10#$revision))
+            bump_build=true
+            if [ "$BRANCH" = "dev" ]; then
+              revision=$(((revision + 1) % 100))
+              if [ $revision -ne 0 ]; then bump_build=false; fi
+            else
+              revision=0
+            fi
+            if [ "$bump_build" = true ]; then
+              build=$(((build + 1) % 100))
+              if [ $build -eq 0 ]; then
+                minor=$(((minor + 1) % 100))
+                if [ $minor -eq 0 ]; then
+                  major=$((major + 1))
+                fi
+              fi
+            fi
+            if [ $major -gt 99 ]; then
+              echo "::error::Version overflow: $latest_tag is the last version with a 2-digit MAJOR"
+              exit 1
+            fi
+            version="v$major.$minor.$build.$revision"
+          }
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --tags --force --quiet
+
+          # A re-run of this run keeps GITHUB_RUN_ID: reuse the tag it already pushed
+          # instead of using up another version.
+          for tag in $(git tag --points-at "$GITHUB_SHA" | grep -E "$pattern" || true); do
+            if git tag -l --format='%(contents:subject)' "$tag" | grep -qF "$marker"; then
+              echo "Reusing $tag, already reserved by this run"
+              echo "version=$tag" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+
+          # Pushing a tag that already exists on the remote is rejected, so the push is an
+          # atomic claim: if another run took this version first, refetch and try the next one.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            next_version
+            echo "Attempt $attempt: latest tag $latest_tag -> trying $version"
+            git tag -a "$version" "$GITHUB_SHA" -m "Release $version $marker"
+            if push_output=$(git push --quiet origin "refs/tags/$version" 2>&1); then
+              echo "Reserved $version"
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # The push error text differs by case (a tag GitHub already advertised vs. two pushes
+            # landing at once), so ask GitHub directly what the tag points to now.
+            local_obj=$(git rev-parse "refs/tags/$version")
+            git tag -d "$version" > /dev/null
+            if ! remote_obj=$(git ls-remote --tags origin "refs/tags/$version" | cut -f1); then
+              echo "$push_output"
+              echo "::error::Pushing tag $version failed, and GitHub could not be asked whether it exists"
+              exit 1
+            fi
+            if [ "$remote_obj" = "$local_obj" ]; then
+              # The push reached GitHub even though it reported an error: the tag is ours.
+              echo "Reserved $version"
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ -z "$remote_obj" ]; then
+              # The tag still doesn't exist, so this wasn't a lost race: permission, ruleset or network.
+              echo "$push_output"
+              echo "::error::Pushing tag $version failed for a reason other than another run taking it"
+              exit 1
+            fi
+            echo "$version was taken by another run, retrying"
+            sleep $((RANDOM % 5 + 1))
+            git fetch --tags --force --quiet
+          done
+          echo "::error::Could not reserve a version tag after 10 attempts"
+          exit 1
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # A re-run whose release already exists has nothing left to do.
+          if gh release view "$VERSION" > /dev/null 2>&1; then
+            echo "Release $VERSION already exists"
+            exit 0
+          fi
+          # dev builds are pre-releases and never Latest. main releases are marked Latest right
+          # away, so there is always one even if promote-latest fails; parallel runs can publish
+          # out of order, so promote-latest then corrects Latest to the highest version.
+          if [ "$BRANCH" = "dev" ]; then flags=(--prerelease --latest=false); else flags=(--latest); fi
+          gh release create "$VERSION" --verify-tag --title "Release $VERSION" --generate-notes "${flags[@]}"
+
+  promote-latest:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Serialized, and a queued run may be cancelled safely: every run recomputes the highest
+    # release after its own release is published, so the last run to finish is always right.
+    # A cancelled promote shows that workflow run as "cancelled" in Actions even though its
+    # tag and release were published; that is expected and needs no action.
+    concurrency:
+      group: release-promote-latest
+      cancel-in-progress: false
+    steps:
+      - name: Mark the highest main release as Latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Listing on its own line so an API error fails the step instead of looking like "no releases".
+          tags=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
+          top=$(grep -E '^v[0-9]{1,2}(\.[0-9]{1,2}){3}$' <<< "$tags" | sort -V | tail -n 1 || true)
+          if [ -z "$top" ]; then
+            echo "No main release to mark as Latest"
+            exit 0
+          fi
+          echo "Marking $top as Latest"
+          gh release edit "$top" --latest
