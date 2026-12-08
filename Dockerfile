@@ -1,5 +1,5 @@
 FROM maven
-# Set by the release workflow from the git tag (e.g. 0.3.0); local builds keep the default.
+# Set by docker-publish.yml from the release tag (e.g. 0.3.0); local builds keep the default.
 ARG VERSION=0.0.0-SNAPSHOT
 WORKDIR /app
 COPY . .
