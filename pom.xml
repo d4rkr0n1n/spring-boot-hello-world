@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>io.d4rkr0n1n</groupId>
 	<artifactId>sample</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
+	<version>${revision}</version>
 	<name/>
 	<description/>
 	<url/>
@@ -28,6 +28,8 @@
 	</scm>
 	<properties>
 		<java.version>27</java.version>
+		<!-- Release builds pass -Drevision=X.Y.Z from the git tag; this default is for local builds. -->
+		<revision>0.0.0-SNAPSHOT</revision>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -63,6 +65,8 @@
 	</dependencies>
 
 	<build>
+		<!-- Fixed jar name (target/app.jar) so the Dockerfile does not depend on the version. -->
+		<finalName>app</finalName>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>

@@ -15,6 +15,8 @@ jobs:
 
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       # Version format: vMAJOR.MINOR.PATCH, each part a single digit 0-9, e.g. v1.2.0.
@@ -112,6 +114,20 @@ jobs:
           # parallel runs can publish out of order, so promote-latest then corrects Latest
           # to the highest version.
           gh release create "$VERSION" --verify-tag --title "Release $VERSION" --generate-notes --latest
+
+  # Builds the release image with the tag's version baked into the jar and pushes it to ghcr.io as
+  # <image>:X.Y.Z, signed. The Docker steps live in docker-image.yml; it's called from here because
+  # a tag pushed with GITHUB_TOKEN does not start other workflows. No "latest" image tag: parallel
+  # runs could push it out of order (the main-branch image from docker-publish.yml is tagged "main").
+  publish-image:
+    needs: build
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/docker-image.yml
+    with:
+      release-tag: ${{ needs.build.outputs.version }}
 
   promote-latest:
     needs: build
