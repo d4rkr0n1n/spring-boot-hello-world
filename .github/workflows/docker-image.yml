@@ -1,8 +1,8 @@
 name: Docker Image
 
 # Reusable workflow: builds the Docker image, and optionally pushes it to ghcr.io and signs it.
-# It has no triggers of its own. docker-publish.yml calls it for the main-branch image and
-# release.yml calls it for release images. The caller's job must grant the permissions below
+# It has no triggers of its own; docker-publish.yml calls it for the main-branch image. The
+# caller's job must grant the permissions below
 # (packages: write, id-token: write), since a called workflow can't have more than its caller.
 
 # This workflow uses actions that are not certified by GitHub.
