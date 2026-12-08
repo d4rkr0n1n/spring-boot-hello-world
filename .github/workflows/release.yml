@@ -17,15 +17,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      # Version format: vMAJOR.MINOR.BUILD.REVISION, each part 0-99 with no leading zero, e.g. v1.2.10.4.
-      # dev bumps REVISION; main bumps BUILD and resets REVISION to 0. Manual runs follow the branch they run on.
+      # Version format: vMAJOR.MINOR.PATCH, each part 0-99 with no leading zero, e.g. v1.2.10.
+      # dev bumps PATCH; main bumps MINOR and resets PATCH to 0. Manual runs follow the branch they run on.
       # When a part passes 99 it resets to 0 and carries into the next part. MAJOR never wraps: past 99 the run fails.
       - name: Reserve version tag
         id: version
         env:
           BRANCH: ${{ github.ref_name }}
         run: |
-          pattern='^v[0-9]{1,2}(\.[0-9]{1,2}){3}$'
+          pattern='^v[0-9]{1,2}(\.[0-9]{1,2}){2}$'
           # Tag message names the branch and run, so a re-run can find its own tag and
           # every tag is a new object (a plain tag on the same commit as another run's
           # would match it, and the push would "succeed" as a no-op).
@@ -34,31 +34,28 @@ jobs:
           next_version() {
             # Parts are 1 or 2 digits, so sort numerically per part (sort -V), not lexically.
             latest_tag=$(git tag --list 'v*' | grep -E "$pattern" | sort -V | tail -n 1 || true)
-            latest_tag=${latest_tag:-v0.0.0.0}
-            IFS='.' read -r major minor build revision <<< "${latest_tag#v}"
+            latest_tag=${latest_tag:-v0.0.0}
+            IFS='.' read -r major minor patch <<< "${latest_tag#v}"
             # 10# forces base 10 so a zero-padded part like "08" isn't read as octal.
-            major=$((10#$major)); minor=$((10#$minor)); build=$((10#$build)); revision=$((10#$revision))
-            bump_build=true
+            major=$((10#$major)); minor=$((10#$minor)); patch=$((10#$patch))
+            bump_minor=true
             if [ "$BRANCH" = "dev" ]; then
-              revision=$(((revision + 1) % 100))
-              if [ $revision -ne 0 ]; then bump_build=false; fi
+              patch=$(((patch + 1) % 100))
+              if [ $patch -ne 0 ]; then bump_minor=false; fi
             else
-              revision=0
+              patch=0
             fi
-            if [ "$bump_build" = true ]; then
-              build=$(((build + 1) % 100))
-              if [ $build -eq 0 ]; then
-                minor=$(((minor + 1) % 100))
-                if [ $minor -eq 0 ]; then
-                  major=$((major + 1))
-                fi
+            if [ "$bump_minor" = true ]; then
+              minor=$(((minor + 1) % 100))
+              if [ $minor -eq 0 ]; then
+                major=$((major + 1))
               fi
             fi
             if [ $major -gt 99 ]; then
               echo "::error::Version overflow: $latest_tag is the last version with a 2-digit MAJOR"
               exit 1
             fi
-            version="v$major.$minor.$build.$revision"
+            version="v$major.$minor.$patch"
           }
 
           git config user.name "github-actions[bot]"
@@ -151,7 +148,7 @@ jobs:
         run: |
           # Listing on its own line so an API error fails the step instead of looking like "no releases".
           tags=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
-          top=$(grep -E '^v[0-9]{1,2}(\.[0-9]{1,2}){3}$' <<< "$tags" | sort -V | tail -n 1 || true)
+          top=$(grep -E '^v[0-9]{1,2}(\.[0-9]{1,2}){2}$' <<< "$tags" | sort -V | tail -n 1 || true)
           if [ -z "$top" ]; then
             echo "No main release to mark as Latest"
             exit 0
